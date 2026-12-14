@@ -23,7 +23,7 @@ module X25519
   # Size of an X25519 key (public or private) in bytes
   KEY_SIZE = 32
 
-  # Raised when we detect a degenerate (i.e. all-zero) public key
+  # Raised when we detect a degenerate (i.e. low-order) public key
   InvalidKeyError = Class.new(StandardError)
 
   # Raised when the built-in self-test fails
@@ -65,11 +65,14 @@ module X25519
     validate_key_bytes(scalar_bytes)
     validate_key_bytes(montgomery_u_bytes)
 
-    # The point located at a Montgomery-u coordinate of zero always returns
-    # the point at zero regardless of which scalar it's multiplied with
-    raise InvalidKeyError, "degenerate public key" if montgomery_u_bytes == ("\0" * KEY_SIZE)
+    shared_secret = provider.scalarmult(scalar_bytes, montgomery_u_bytes)
 
-    provider.scalarmult(scalar_bytes, montgomery_u_bytes)
+    # Low-order points (u = 0, 1, p - 1, the order-8 points, and their non-canonical
+    # encodings) yield an all-zero shared secret regardless of the scalar (RFC 7748 6.1).
+    # OR every byte together instead of using String#== so the check has no early exit.
+    raise InvalidKeyError, "degenerate public key" if shared_secret.each_byte.reduce(0, :|).zero?
+
+    shared_secret
   end
 
   # Ensure a serialized key meets the requirements
